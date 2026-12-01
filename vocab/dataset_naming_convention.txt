@@ -1,0 +1,16 @@
+﻿Participant IDs:
+P01 = Member 1
+P02 = Member 2
+P03 = Member 3
+
+Video naming:
+P01_RICE_001.mp4
+P01_RICE_002.mp4
+P02_RICE_001.mp4
+P03_RICE_001.mp4
+
+YouTube naming:
+YT_RICE_001.mp4
+
+Grocery labels:
+rice, milk, sugar, salt, oil, dal, wheat, tea, coffee, biscuit

@@ -1,0 +1,65 @@
+{
+  "total_records": 11,
+  "valid_records": 11,
+  "invalid_records": 0,
+  "duplicate_sample_ids": [],
+  "samples_per_label": {
+    "biscuit": 1,
+    "coffee": 1,
+    "dal": 1,
+    "milk": 1,
+    "oil": 1,
+    "rice": 2,
+    "salt": 1,
+    "sugar": 1,
+    "tea": 1,
+    "wheat": 1
+  },
+  "samples_per_participant": {
+    "P01": 1,
+    "external_youtube": 10
+  },
+  "samples_per_session": {
+    "P01_S1": 1,
+    "youtube_import": 10
+  },
+  "sign_type_counts": {
+    "dynamic": 11
+  },
+  "labels_below_10_samples": [
+    "biscuit",
+    "coffee",
+    "dal",
+    "milk",
+    "oil",
+    "rice",
+    "salt",
+    "sugar",
+    "tea",
+    "wheat"
+  ],
+  "errors": [],
+  "metadata_rows": 10,
+  "videos_per_label_expected_19": {
+    "rice": 1,
+    "milk": 1,
+    "sugar": 1,
+    "salt": 1,
+    "oil": 1,
+    "dal": 1,
+    "wheat": 1,
+    "tea": 1,
+    "coffee": 1,
+    "biscuit": 1
+  },
+  "participant_video_counts_expected_60_each": {
+    "P01": 0,
+    "P02": 0,
+    "P03": 0
+  },
+  "youtube_reference_videos_expected_10": 10,
+  "target_total_videos_expected_190": false,
+  "target_19_per_label": false,
+  "target_60_per_participant": false,
+  "target_10_youtube": true
+}
