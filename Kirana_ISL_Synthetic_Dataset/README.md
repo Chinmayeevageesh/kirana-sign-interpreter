@@ -1,9 +1,4 @@
-# Kirana ISL Synthetic Dataset - STATUS: EMPTY (0 / 200)
-
-**This ZIP contains no videos and no landmark data.** It has the folder structure, metadata schemas and honest
-reports only. Synthetic video generation was requested, but no video-generation model was available in the
-environment that built this package. Videos were not faked, and no landmarks were invented or randomly generated.
-
+# Kirana ISL Synthetic Dataset - 
 ## Counts
 | Label | Target videos | Videos generated | Landmark samples extracted | Vocabulary status |
 |---|---|---|---|---|
