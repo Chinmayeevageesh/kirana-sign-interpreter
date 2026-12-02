@@ -1,4 +1,7 @@
-
+import {
+    FilesetResolver,
+    HandLandmarker
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 /* =========================================
    KIRANA SIGN INTERPRETER - FRONTEND
    Member 3: Frontend Development
@@ -76,6 +79,7 @@ function simulateBackendResponse(label) {
     }, 1000);
 }
 
+window.simulateBackendResponse = simulateBackendResponse;
 
 /* 4. Kannada Text-to-Speech */
 
@@ -105,49 +109,364 @@ document.getElementById("speakButton")
     });
 
 
-/* 5. Start Webcam */
+/* =========================================
+   5. MEDIAPIPE HAND RECOGNITION
+========================================= */
 
 let cameraStream = null;
+let handLandmarker = null;
 
-document.getElementById("startCamera")
-    .addEventListener("click", async () => {
+let recognitionRunning = false;
+let animationFrameId = null;
 
-        const status = document.getElementById("recognitionStatus");
-        const webcam = document.getElementById("webcam");
+let landmarkFrames = [];
 
-        try {
-            status.textContent = "Starting camera...";
-            status.style.color = "#175cd3";
+let lastCapturedTime = 0;
+let lastRecognitionTime = 0;
+let requestInProgress = false;
 
-            if (!navigator.mediaDevices ||
-                !navigator.mediaDevices.getUserMedia) {
-                throw new Error("Camera API not supported.");
-            }
+const webcam = document.getElementById("webcam");
+const startCameraButton = document.getElementById("startCamera");
 
-            if (cameraStream) {
-                cameraStream.getTracks().forEach(track => track.stop());
-            }
+const statusElement = document.getElementById("recognitionStatus");
 
-            cameraStream = await navigator.mediaDevices.getUserMedia({
-                video: true,
-                audio: false
-            });
+// Adjust these after testing.
+const FRAME_INTERVAL = 200;
+const REQUIRED_FRAMES = 20;
 
-            webcam.srcObject = cameraStream;
-            await webcam.play();
+// Minimum pause between recognition requests
+const RECOGNITION_COOLDOWN = 2000;
 
-            status.textContent = "Camera ready. Waiting for sign...";
-            status.style.color = "#175cd3";
+const CAPTURE_DURATION = FRAME_INTERVAL * REQUIRED_FRAMES;
 
-        } catch (error) {
-            status.textContent = "Camera access failed.";
-            status.style.color = "red";
+const API_URL = "http://localhost:8000/api/recognize";
 
-            alert("Unable to access camera. Please check permissions.");
-            console.error("Camera error:", error);
+
+/* 5.1 Initialize MediaPipe */
+
+async function initializeHandLandmarker() {
+
+    if (handLandmarker) {
+        return;
+    }
+
+    statusElement.textContent = "Loading hand recognition model...";
+    statusElement.style.color = "#175cd3";
+
+    const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+    );
+
+    handLandmarker = await HandLandmarker.createFromOptions(
+        vision,
+        {
+            baseOptions: {
+                modelAssetPath: "./hand_landmarker.task",
+                delegate: "GPU"
+            },
+
+            runningMode: "VIDEO",
+
+            numHands: 1,
+
+            minHandDetectionConfidence: 0.5,
+            minHandPresenceConfidence: 0.5,
+            minTrackingConfidence: 0.5
         }
-    });
+    );
 
+    console.log("MediaPipe Hand Landmarker initialized.");
+}
+
+
+/* 5.2 Normalize landmarks
+   Uses Member 1's normalization approach.
+*/
+
+function normalizeLandmarks(landmarks) {
+
+    if (!landmarks || landmarks.length !== 21) {
+        throw new Error("Expected 21 hand landmarks.");
+    }
+
+    const points = landmarks.map(point => [
+        Number(point.x),
+        Number(point.y),
+        Number(point.z)
+    ]);
+
+    // Validate coordinates.
+    for (const point of points) {
+
+        if (!point.every(Number.isFinite)) {
+            throw new Error("Invalid landmark coordinates.");
+        }
+    }
+
+    // Translate wrist to origin.
+    const wrist = points[0];
+
+    const translated = points.map(point => [
+        point[0] - wrist[0],
+        point[1] - wrist[1],
+        point[2] - wrist[2]
+    ]);
+
+    // Scale using maximum XY radius.
+    const scale = Math.max(
+        ...translated.map(point =>
+            Math.hypot(point[0], point[1])
+        )
+    );
+
+    if (!Number.isFinite(scale) || scale < 1e-8) {
+        throw new Error("Degenerate hand landmarks.");
+    }
+
+    return translated.map(point => [
+        point[0] / scale,
+        point[1] / scale,
+        point[2] / scale
+    ]);
+}
+
+
+/* 5.3 Capture video landmarks */
+
+function processVideoFrame() {
+
+    if (!recognitionRunning || !handLandmarker) {
+        return;
+    }
+
+    if (
+        webcam.readyState >= 2 &&
+        webcam.videoWidth > 0 &&
+        webcam.videoHeight > 0
+    ) {
+
+        const now = performance.now();
+
+        const result = handLandmarker.detectForVideo(
+            webcam,
+            now
+        );
+
+        if (
+            result.landmarks &&
+            result.landmarks.length > 0
+        ) {
+
+            const landmarks = result.landmarks[0];
+
+            try {
+
+                const normalized = normalizeLandmarks(landmarks);
+
+                if (now - lastCapturedTime >= FRAME_INTERVAL) {
+
+                    landmarkFrames.push(normalized);
+
+                    lastCapturedTime = now;
+                }
+
+                statusElement.textContent =
+                    `Hand detected. Collecting frames: ${landmarkFrames.length}/${REQUIRED_FRAMES}`;
+
+                statusElement.style.color = "#175cd3";
+
+                if (
+    landmarkFrames.length >= REQUIRED_FRAMES &&
+    !requestInProgress &&
+    now - lastRecognitionTime >= RECOGNITION_COOLDOWN
+) {
+
+    const sequence = landmarkFrames.slice(
+        0,
+        REQUIRED_FRAMES
+    );
+
+    // Clear collected frames for the next prediction.
+    landmarkFrames = [];
+
+    // Record when this prediction starts.
+    lastRecognitionTime = now;
+
+    sendLandmarksToBackend(sequence);
+}
+
+
+            } catch (error) {
+
+                console.error("Landmark processing error:", error);
+            }
+
+        } else {
+
+            statusElement.textContent =
+                "No hand detected. Show your hand clearly.";
+
+            statusElement.style.color = "#b45309";
+
+            landmarkFrames = [];
+        }
+    }
+
+    animationFrameId = requestAnimationFrame(processVideoFrame);
+}
+
+
+/* 5.4 Send landmarks to FastAPI */
+
+async function sendLandmarksToBackend(frames) {
+
+    if (requestInProgress) {
+        return;
+    }
+
+    requestInProgress = true;
+
+    try {
+
+        statusElement.textContent =
+            "Recognizing sign...";
+
+        statusElement.style.color = "#175cd3";
+
+        document.getElementById("englishResult").textContent =
+    "Recognizing...";
+
+document.getElementById("kannadaResult").textContent = "-";
+
+        const response = await fetch(API_URL, {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                landmarks: frames
+            })
+
+        });
+
+        if (!response.ok) {
+
+            const errorText = await response.text();
+
+            throw new Error(
+                `Backend error ${response.status}: ${errorText}`
+            );
+        }
+
+        const data = await response.json();
+
+        console.log("Backend recognition:", data);
+
+        if (
+            data.recognized === true &&
+            typeof data.label === "string"
+        ) {
+
+            showResult(data.label);
+
+        } else {
+
+            showResult(null);
+        }
+
+    } catch (error) {
+
+        console.error("Recognition request failed:", error);
+
+        statusElement.textContent =
+            "Recognition failed. Check the backend connection.";
+
+        statusElement.style.color = "red";
+
+    } finally {
+
+        requestInProgress = false;
+    }
+}
+
+
+/* 5.5 Start Camera */
+
+startCameraButton.addEventListener("click", async () => {
+
+    try {
+
+        startCameraButton.disabled = true;
+
+        statusElement.textContent =
+            "Starting camera...";
+
+        statusElement.style.color = "#175cd3";
+
+        await initializeHandLandmarker();
+
+        if (!navigator.mediaDevices?.getUserMedia) {
+
+            throw new Error(
+                "Camera API is unavailable. Use localhost or HTTPS."
+            );
+        }
+
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+
+            video: {
+                facingMode: "user"
+            },
+
+            audio: false
+
+        });
+
+        webcam.srcObject = cameraStream;
+
+        await webcam.play();
+
+        landmarkFrames = [];
+
+        lastCapturedTime = 0;
+        lastRecognitionTime = 0;
+
+        recognitionRunning = true;
+
+        statusElement.textContent =
+            "Camera ready. Show a grocery sign.";
+
+        statusElement.style.color = "#175cd3";
+
+        processVideoFrame();
+
+    } catch (error) {
+
+        console.error("Camera initialization failed:", error);
+
+        statusElement.textContent =
+            "Unable to start recognition.";
+
+        statusElement.style.color = "red";
+
+        if (cameraStream) {
+
+            cameraStream.getTracks().forEach(track => track.stop());
+
+            cameraStream = null;
+        }
+
+        recognitionRunning = false;
+
+    } finally {
+
+        startCameraButton.disabled = false;
+    }
+
+});
 
 /* 6. Kannada-to-English Translation Dictionary */
 
