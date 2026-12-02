@@ -1,19 +1,18 @@
 import numpy as np
+from recognition.member1_preprocessing import normalize_landmarks
 
 
 class SignRecognizer:
 
-    def __init__(self, distance_threshold=0.15):
+    def __init__(self, distance_threshold=0.40):
         self.distance_threshold = distance_threshold
         self.X_train = []
         self.y_train = []
 
-    # Prepare a sign sequence
     def preprocess(self, landmarks):
 
         points = np.asarray(landmarks, dtype=float)
 
-        # Accept a single frame
         if points.shape == (21, 3):
             points = points[np.newaxis, :, :]
 
@@ -25,9 +24,13 @@ class SignRecognizer:
         if len(points) == 0 or not np.all(np.isfinite(points)):
             raise ValueError("Invalid landmark values")
 
-        return points
+        normalized = []
 
-    # Train using reference sign sequences
+        for frame in points:
+            normalized.append(normalize_landmarks(frame))
+
+        return np.asarray(normalized, dtype=float)
+
     def fit(self, X, y):
 
         if len(X) != len(y) or len(y) == 0:
@@ -41,14 +44,12 @@ class SignRecognizer:
 
         return self
 
-    # Euclidean distance between two frames
     def frame_distance(self, frame1, frame2):
 
         distances = np.linalg.norm(frame1 - frame2, axis=1)
 
         return float(np.mean(distances))
 
-    # Dynamic Time Warping for different sequence lengths
     def dtw_distance(self, sequence1, sequence2):
 
         n = len(sequence1)
@@ -71,16 +72,27 @@ class SignRecognizer:
                     dp[i - 1, j - 1]
                 )
 
-        # Average cost along the alignment path
         return float(dp[n, m] / (n + m))
 
-    # Predict the grocery sign
     def predict(self, landmarks):
 
         if len(self.X_train) == 0:
             raise RuntimeError("Train the recognizer first")
 
-        query = self.preprocess(landmarks)
+        try:
+            query = self.preprocess(landmarks)
+
+        except ValueError as error:
+
+            if "degenerate hand" in str(error):
+                return {
+                    "label": None,
+                    "distance": float("inf"),
+                    "recognized": False,
+                    "status": "unknown"
+                }
+
+            raise
 
         distances = [
             self.dtw_distance(query, reference)
